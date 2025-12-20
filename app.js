@@ -640,5 +640,152 @@ function copyLog() {
     });
 }
 
+function initializeEventListeners() {
+    document.getElementById('applyConfig').addEventListener('click', applyConfiguration);
+
+    document.querySelectorAll('.algo-btn').forEach(btn => {
+        btn.addEventListener('click', () => selectAlgorithm(btn.dataset.algo));
+    });
+
+    document.querySelectorAll('.pattern-btn').forEach(btn => {
+        btn.addEventListener('click', () => selectPattern(btn.dataset.pattern));
+    });
+
+    document.getElementById('applyCustom').addEventListener('click', applyCustomPattern);
+
+    document.getElementById('playBtn').addEventListener('click', togglePlayPause);
+    document.getElementById('resetBtn').addEventListener('click', resetSimulation);
+
+    document.getElementById('speedSlider').addEventListener('input', (e) => {
+        state.speed = parseInt(e.target.value);
+        document.getElementById('speedValue').textContent = `${state.speed}x`;
+        if (state.isPlaying) {
+            stopSimulation();
+            startSimulation();
+        }
+    });
+
+    document.getElementById('clearLog').addEventListener('click', clearLog);
+    document.getElementById('exportBtn').addEventListener('click', exportSummary);
+    document.getElementById('copyLogBtn').addEventListener('click', copyLog);
+
+    document.addEventListener('keydown', handleKeyPress);
+}
+
+function handleKeyPress(e) {
+    if (e.code === 'Space') {
+        e.preventDefault();
+        togglePlayPause();
+    } else if (e.code === 'KeyR') {
+        e.preventDefault();
+        resetSimulation();
+    } else if (e.code === 'Digit1') {
+        selectAlgorithm('lru');
+    } else if (e.code === 'Digit2') {
+        selectAlgorithm('optimal');
+    } else if (e.code === 'Digit3') {
+        selectAlgorithm('fifo');
+    }
+}
+
+function applyConfiguration() {
+    const physMem = parseInt(document.getElementById('physicalMemory').value);
+    const virtMem = parseInt(document.getElementById('virtualMemory').value);
+    const pageSize = parseInt(document.getElementById('pageSize').value);
+
+    config.physicalMemoryMB = physMem;
+    config.virtualMemoryMB = virtMem;
+    config.pageSizeKB = pageSize;
+
+    calculateFramesAndPages();
+    resetSimulation();
+    addLog(`Configuration updated: ${physMem}MB physical, ${virtMem}MB virtual, ${pageSize}KB pages`, 'access');
+}
+
+function selectAlgorithm(algo) {
+    document.querySelectorAll('.algo-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelector(`[data-algo="${algo}"]`).classList.add('active');
+    state.currentAlgorithm = algo;
+    resetSimulation();
+    addLog(`Algorithm changed to ${algo.toUpperCase()}`, 'access');
+}
+
+function selectPattern(pattern) {
+    document.querySelectorAll('.pattern-btn').forEach(btn => btn.classList.remove('active'));
+    document.querySelector(`[data-pattern="${pattern}"]`).classList.add('active');
+    state.currentPattern = pattern;
+    resetSimulation();
+    addLog(`Pattern changed to ${pattern}`, 'access');
+}
+
+function applyCustomPattern() {
+    const input = document.getElementById('customPattern').value;
+    if (!input.trim()) return;
+
+    const customPattern = input.split(',')
+        .map(n => parseInt(n.trim()))
+        .filter(n => !isNaN(n));
+    if (customPattern.length === 0) {
+        addLog('Invalid custom pattern', 'fault');
+        return;
+    }
+
+    patterns.custom = customPattern;
+    state.currentPattern = 'custom';
+    document.querySelectorAll('.pattern-btn').forEach(btn => btn.classList.remove('active'));
+    resetSimulation();
+    addLog(`Custom pattern applied: [${customPattern.join(', ')}]`, 'access');
+}
+
+function togglePlayPause() {
+    if (state.isPlaying) {
+        stopSimulation();
+    } else {
+        startSimulation();
+    }
+}
+
+function startSimulation() {
+    if (state.currentIndex >= state.accessSequence.length) {
+        addLog('Simulation complete', 'access');
+        return;
+    }
+
+    state.isPlaying = true;
+    document.getElementById('playBtn').innerHTML = '<span id="playIcon">⏸</span> Pause';
+
+    const interval = 1000 / state.speed;
+    simulationInterval = setInterval(() => {
+        if (state.currentIndex >= state.accessSequence.length) {
+            stopSimulation();
+            addLog('Simulation complete', 'access');
+            return;
+        }
+        processNextAccess();
+    }, interval);
+}
+
+function stopSimulation() {
+    state.isPlaying = false;
+    document.getElementById('playBtn').innerHTML = '<span id="playIcon">▶</span> Play';
+    if (simulationInterval) {
+        clearInterval(simulationInterval);
+        simulationInterval = null;
+    }
+}
+
+function resetSimulation() {
+    stopSimulation();
+    initializeMemory();
+    updateUI();
+    renderMemoryGrid();
+    updatePageTable();
+    updateCurrentAccessDisplay();
+    addLog('Simulation reset', 'access');
+}
+
+
+
+
 // Initialize on load
 init();
