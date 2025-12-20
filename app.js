@@ -42,6 +42,9 @@ let state = {
     futureAccesses: [] // For Optimal
 };
 
+
+
+var kodak = 0;
 let simulationInterval = null;
 
 // Initialize
