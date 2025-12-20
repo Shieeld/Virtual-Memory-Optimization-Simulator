@@ -784,6 +784,189 @@ function resetSimulation() {
     addLog('Simulation reset', 'access');
 }
 
+function processNextAccess() {
+    const pageNumber = state.accessSequence[state.currentIndex];
+    state.totalAccesses++;
+    state.currentIndex++;
+
+    state.futureAccesses = state.accessSequence.slice(state.currentIndex);
+
+    if (state.pageTable[pageNumber] && state.pageTable[pageNumber].valid) {
+        handlePageHit(pageNumber);
+    } else {
+        handlePageFault(pageNumber);
+    }
+
+    updateUI();
+    updateCurrentAccessDisplay(pageNumber);
+}
+
+function handlePageHit(pageNumber) {
+    state.pageHits++;
+
+    const entry = state.pageTable[pageNumber];
+    const frame = state.physicalMemory[entry.frame];
+
+    frame.lastAccessed = Date.now();
+    frame.status = 'accessed';
+    entry.timestamp = Date.now();
+
+    state.accessHistory = state.accessHistory.filter(p => p !== pageNumber);
+    state.accessHistory.push(pageNumber);
+
+    addLog(`✓ Page ${pageNumber} hit in frame ${entry.frame}`, 'hit');
+
+    setTimeout(() => {
+        if (frame.page === pageNumber) {
+            frame.status = 'allocated';
+            renderMemoryGrid();
+        }
+    }, 500);
+
+    renderMemoryGrid();
+    updatePageTable();
+}
+
+function handlePageFault(pageNumber) {
+    state.pageFaults++;
+    state.demandPagingEvents++;
+
+    let frameIndex = findFreeFrame();
+    let evictedPage = null;
+
+    if (frameIndex === -1) {
+        const evictResult = evictPage();
+        frameIndex = evictResult.frameIndex;
+        evictedPage = evictResult.pageNumber;
+    }
+
+    const frame = state.physicalMemory[frameIndex];
+    frame.page = pageNumber;
+    frame.status = 'fault';
+    frame.lastAccessed = Date.now();
+
+    state.pageTable[pageNumber] = {
+        frame: frameIndex,
+        valid: true,
+        dirty: false,
+        timestamp: Date.now()
+    };
+
+    state.accessHistory.push(pageNumber);
+    state.frameQueue.push(pageNumber);
+
+    if (evictedPage !== null) {
+        addLog(`✗ Page fault: Page ${pageNumber} loaded into frame ${frameIndex} (evicted page ${evictedPage})`, 'fault');
+    } else {
+        addLog(`✗ Page fault: Page ${pageNumber} loaded into frame ${frameIndex}`, 'fault');
+    }
+
+    setTimeout(() => {
+        if (frame.page === pageNumber) {
+            frame.status = 'allocated';
+            renderMemoryGrid();
+        }
+    }, 500);
+
+    renderMemoryGrid();
+    updatePageTable();
+}
+
+function findFreeFrame() {
+    for (let i = 0; i < state.physicalMemory.length; i++) {
+        if (state.physicalMemory[i].page === null) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+function evictPage() {
+    let frameIndex = -1;
+    let pageNumber = -1;
+
+    switch (state.currentAlgorithm) {
+        case 'lru':
+            ({ frameIndex, pageNumber } = evictLRU());
+            break;
+        case 'optimal':
+            ({ frameIndex, pageNumber } = evictOptimal());
+            break;
+        case 'fifo':
+            ({ frameIndex, pageNumber } = evictFIFO());
+            break;
+    }
+
+    if (state.pageTable[pageNumber]) {
+        state.pageTable[pageNumber].valid = false;
+    }
+
+    addLog(`⚠ Evicted page ${pageNumber} from frame ${frameIndex}`, 'eviction');
+
+    return { frameIndex, pageNumber };
+}
+
+function evictLRU() {
+    let oldestTime = Infinity;
+    let frameIndex = -1;
+    let pageNumber = -1;
+
+    for (let i = 0; i < state.physicalMemory.length; i++) {
+        const frame = state.physicalMemory[i];
+        if (frame.page !== null) {
+            const page = frame.page;
+            const lastUsed = state.accessHistory.lastIndexOf(page);
+            if (lastUsed < oldestTime) {
+                oldestTime = lastUsed;
+                frameIndex = i;
+                pageNumber = page;
+            }
+        }
+    }
+
+    state.accessHistory = state.accessHistory.filter(p => p !== pageNumber);
+
+    return { frameIndex, pageNumber };
+}
+
+function evictOptimal() {
+    let furthestUse = -1;
+    let frameIndex = -1;
+    let pageNumber = -1;
+
+    for (let i = 0; i < state.physicalMemory.length; i++) {
+        const frame = state.physicalMemory[i];
+        if (frame.page !== null) {
+            const page = frame.page;
+            const nextUse = state.futureAccesses.indexOf(page);
+
+            if (nextUse === -1) {
+                return { frameIndex: i, pageNumber: page };
+            }
+
+            if (nextUse > furthestUse) {
+                furthestUse = nextUse;
+                frameIndex = i;
+                pageNumber = page;
+            }
+        }
+    }
+
+    return { frameIndex, pageNumber };
+}
+
+function evictFIFO() {
+    const pageToEvict = state.frameQueue.shift();
+
+    for (let i = 0; i < state.physicalMemory.length; i++) {
+        if (state.physicalMemory[i].page === pageToEvict) {
+            return { frameIndex: i, pageNumber: pageToEvict };
+        }
+    }
+
+    return { frameIndex: 0, pageNumber: state.physicalMemory[0].page };
+}
+
 
 
 
